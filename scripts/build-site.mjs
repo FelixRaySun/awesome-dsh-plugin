@@ -23,6 +23,7 @@ import { fillMissingAddedDates, firstAddedDate } from './lib/added-dates.mjs'
 import { slugOf, slugHref, termOf } from './lib/terms.mjs'
 import { versionShots } from './lib/screenshot-bust.mjs'
 import { releaseMetadataFor } from './lib/release-manifest.mjs'
+import { githubSourceMetadataFor } from './lib/github-source-stats.mjs'
 import { catalogRepo, HISTORY_CACHE_KEY, publishReleaseHistory } from './lib/release-history.mjs'
 
 const ORIGIN = 'https://awesome-dsh-plugin.com'
@@ -171,6 +172,10 @@ const releasesMap = fs.existsSync('data/releases.json') ? JSON.parse(fs.readFile
 // already refuses to WRITE the file on a bad run, so whatever is on disk is
 // the last known-good result, or nothing yet.
 const downloadsMap = fs.existsSync('data/downloads.json') ? JSON.parse(fs.readFileSync('data/downloads.json', 'utf8')) : {}
+// Install-target versions and cumulative Release-asset downloads for
+// GitHub-only entries (github-source-stats.mjs). Kept separate from npm's
+// 30-day `downloads`; the plugin's own `version` wins when it is published.
+const githubSourceStatsMap = fs.existsSync('data/github-source-stats.json') ? JSON.parse(fs.readFileSync('data/github-source-stats.json', 'utf8')) : {}
 
 // The plugin market index (format 1) that hosts read as a market source.
 // Built here rather than in a second pass so the page can tell whether THIS
@@ -426,6 +431,7 @@ for (const e of ordered) {
   e.cmdTarball = releaseTarballCmd(e.tarball)
   e.stars = starsMap[e.url]?.stars ?? null
   e.releaseMetadata = releaseMetadataFor(e, releasesMap[e.url])
+  e.githubSourceStats = githubSourceMetadataFor(e, githubSourceStatsMap[e.url])
   // Last-30-days npm downloads (probe-downloads.mjs), null for the ~60% of
   // entries with no npm package at all — a coverage gap, not a zero.
   // Consumers must tell "not published" apart from "published, unused".
@@ -440,7 +446,8 @@ for (const e of ordered) {
   // `npm` for "on the registry"; treat missing/null version as "unknown",
   // not as "github-only".
   // Surfaced for dsh-market's discover list (dsh-market#348).
-  e.version = e.npm ? (npmMap[e.url]?.version ?? null) : (e.releaseMetadata.releaseManifest?.version ?? null)
+  e.version = e.npm ? (npmMap[e.url]?.version ?? null)
+    : (e.releaseMetadata.releaseManifest?.version ?? e.githubSourceStats.version ?? null)
   // The detail-page path, the sitemap entry and the comment term all read
   // this one derivation (scripts/lib/terms.mjs): the term is the join key a
   // plugin's discussion is filed under, and it has to match the path the
@@ -1570,12 +1577,14 @@ const registry = {
       // by parsing the command string is not a contract worth offering, so the
       // field is published directly. Omitted when absent, like `screenshots`.
       tarball: e.tarball ?? undefined,
-      // Current npm `latest` when known. null = github-only (`npm` null) or
-      // probed with no latest tag. Not the same signal as `downloads`.
+      // Current npm `latest` when published; for GitHub-only entries the
+      // version declared at the install target (HEAD, /tree/ ref, or release
+      // tag). null means no version was readable. Not the same as `downloads`.
       version: e.version,
       stars: e.stars,
       starsCheckedAt: starsMap[e.url]?.checkedAt ?? null,
       ...e.releaseMetadata,
+      ...e.githubSourceStats,
       downloads: e.downloads,
       ...(Number.isSafeInteger(downloadsMap[e.url]?.npm) && Number.isSafeInteger(downloadsMap[e.url]?.npmmirror)
         ? {
