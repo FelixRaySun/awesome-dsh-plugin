@@ -157,6 +157,15 @@ jobs:
           path: data/downloads.json
           key: downloads-v1-${{ github.run_id }}
           restore-keys: downloads-v1-
+      # data/github-source-stats.json has its own cache entry for the same
+      # reason as downloads: adding it to probe-data-v2- would force a cold
+      # start for every other probe, while without a restore/save pair a push
+      # build would publish the committed floor instead of the nightly refresh.
+      - uses: actions/cache/restore@v4
+        with:
+          path: data/github-source-stats.json
+          key: github-source-stats-v1-${{ github.run_id }}
+          restore-keys: github-source-stats-v1-
       # data/updates.json gets its own cache entry, NOT a line in the shared
       # list above — same reasoning as downloads below: adding a path to the
       # shared list derives a new cache version and forces every other probe
@@ -238,6 +247,10 @@ jobs:
             # what carries a nightly refresh across the next push build.
             node scripts/probe-downloads.mjs
             node scripts/probe-stars.mjs
+            # Install-target versions and Release-asset downloads for
+            # GitHub-only entries, so their cards show a version and download
+            # count alongside stars instead of stars alone.
+            node scripts/github-source-stats.mjs
             node scripts/probe-readmes.mjs
             # Update notes for the market's "what changed" dialog (#294): the
             # latest release plus a short commit tail, probed here once a day
@@ -289,6 +302,12 @@ jobs:
         with:
           path: data/downloads.json
           key: downloads-v1-${{ github.run_id }}
+      - name: Save GitHub-only stats cache
+        if: steps.build.outputs.probed == '1'
+        uses: actions/cache/save@v4
+        with:
+          path: data/github-source-stats.json
+          key: github-source-stats-v1-${{ github.run_id }}
       - name: Save screenshots cache
         if: steps.build.outputs.screenshots_probed == '1'
         uses: actions/cache/save@v4
